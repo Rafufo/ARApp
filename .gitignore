@@ -1,0 +1,38 @@
+# ── Laravel ───────────────────────────────────────────────────────────────────
+apps/laravel_temp/vendor/
+apps/laravel_temp/.env
+apps/laravel_temp/node_modules/
+apps/laravel_temp/public/hot
+apps/laravel_temp/public/storage
+apps/laravel_temp/storage/app/public/*
+apps/laravel_temp/storage/framework/cache/data/*
+apps/laravel_temp/storage/framework/sessions/*
+apps/laravel_temp/storage/framework/views/*
+apps/laravel_temp/storage/logs/*
+apps/laravel_temp/bootstrap/cache/*.php
+
+# ── Unity ─────────────────────────────────────────────────────────────────────
+apps/unity/Library/
+apps/unity/Temp/
+apps/unity/obj/
+apps/unity/Build/
+apps/unity/Builds/
+apps/unity/Logs/
+apps/unity/UserSettings/
+apps/unity/*.csproj
+apps/unity/*.sln
+apps/unity/.vsconfig
+
+# ── Python / DetectImage backend ──────────────────────────────────────────────
+apps/backend/__pycache__/
+apps/backend/*.pyc
+apps/backend/.venv/
+apps/backend/venv/
+apps/backend/.env
+apps/backend/data/index.*
+apps/backend/data/metadata.pkl
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini

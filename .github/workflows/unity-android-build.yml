@@ -1,0 +1,151 @@
+name: Unity Android Build
+
+# ─────────────────────────────────────────────────────────────────────────────
+# UNITY LICENSE — configure ONE of the following in GitHub Secrets:
+#
+#   Personal licence (Unity Personal):
+#     UNITY_LICENSE   — content of your .ulf activation file (XML or base64).
+#                       Generate with: game-ci activation workflow
+#                       https://game.ci/docs/github/activation
+#     UNITY_EMAIL     — Unity account email (required by unity-builder)
+#     UNITY_PASSWORD  — Unity account password (required by unity-builder)
+#
+#   Professional licence (Unity Pro / Plus / Enterprise):
+#     UNITY_SERIAL    — serial key (format: XX-XXXX-XXXX-XXXX-XXXX-XXXX)
+#     UNITY_EMAIL     — Unity account email
+#     UNITY_PASSWORD  — Unity account password
+#
+#   If neither UNITY_LICENSE nor UNITY_SERIAL is set the workflow fails with
+#   a clear error message before attempting any build.
+#
+# ANDROID SIGNING (optional — unsigned APK if omitted):
+#   ANDROID_KEYSTORE_BASE64  — keystore file encoded as base64
+#   ANDROID_KEYSTORE_PASS    — keystore password
+#   ANDROID_KEYALIAS_NAME    — key alias
+#   ANDROID_KEYALIAS_PASS    — key password
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  workflow_dispatch:
+    inputs:
+      buildType:
+        description: 'Build type (apk / aab)'
+        required: true
+        default: 'apk'
+        type: choice
+        options: [apk, aab]
+      developmentBuild:
+        description: 'Development build?'
+        required: false
+        default: 'false'
+        type: boolean
+      apiBaseUrl:
+        description: 'Laravel API base URL (e.g. https://myserver.example.com)'
+        required: false
+        default: 'http://192.168.1.1:8000'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/unity/**'
+
+jobs:
+  build-android:
+    name: Build Android (${{ github.event.inputs.buildType || 'apk' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      # ── Validate Unity licence ─────────────────────────────────────────────
+      - name: Validate Unity licence secrets
+        run: |
+          if [ -z "$UNITY_LICENSE" ] && [ -z "$UNITY_SERIAL" ]; then
+            echo "::error::Unity license secret missing."
+            echo "::error::Configure UNITY_LICENSE (Personal) or UNITY_SERIAL (Professional) in GitHub Secrets."
+            echo "::error::See: https://game.ci/docs/github/activation"
+            exit 1
+          fi
+          if [ -n "$UNITY_SERIAL" ]; then
+            echo "Licence mode: Professional (UNITY_SERIAL)"
+          else
+            echo "Licence mode: Personal (UNITY_LICENSE)"
+          fi
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL:  ${{ secrets.UNITY_SERIAL }}
+
+      # ── Cache Unity Library ────────────────────────────────────────────────
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: apps/unity/Library
+          key: unity-library-android-${{ hashFiles('apps/unity/ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: unity-library-android-
+
+      # ── Write build-time config (AppConfig.cs reads this at runtime) ───────
+      - name: Write app_config.json
+        run: |
+          mkdir -p apps/unity/Assets/App/Resources
+          cat > apps/unity/Assets/App/Resources/app_config.json << 'EOF'
+          {
+            "laravel_base_url": "${{ github.event.inputs.apiBaseUrl || 'http://192.168.1.1:8000' }}",
+            "detect_image_url": "http://192.168.1.1:8001",
+            "recognition_threshold": 0.75,
+            "recognition_gray_zone": 0.10,
+            "recognition_top_k": 5,
+            "recognition_max_image_size": 640,
+            "app_name": "AR Heritage",
+            "primary_color": "#1e3a5f"
+          }
+          EOF
+
+      # ── Build ──────────────────────────────────────────────────────────────
+      - name: Build Unity Android
+        uses: game-ci/unity-builder@v4
+        env:
+          # Licence — only one set of vars will be non-empty at runtime
+          UNITY_LICENSE:  ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL:   ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL:    ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          # Build-time vars read by BuildScript.cs via Environment.GetEnvironmentVariable
+          AR_API_BASE_URL:   ${{ github.event.inputs.apiBaseUrl || 'http://192.168.1.1:8000' }}
+          BUILD_TYPE:        ${{ github.event.inputs.buildType || 'apk' }}
+          DEVELOPMENT_BUILD: ${{ github.event.inputs.developmentBuild || 'false' }}
+        with:
+          projectPath:           apps/unity
+          targetPlatform:        Android
+          buildMethod:           BuildScript.BuildAndroid
+          versioning:            Semantic
+          androidAppBundle:      ${{ github.event.inputs.buildType == 'aab' }}
+          androidKeystoreBase64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          androidKeystorePass:   ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          androidKeyaliasName:   ${{ secrets.ANDROID_KEYALIAS_NAME }}
+          androidKeyaliasPass:   ${{ secrets.ANDROID_KEYALIAS_PASS }}
+
+      # ── Upload artifact ────────────────────────────────────────────────────
+      - name: Upload APK/AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ar-cultural-heritage-android
+          path: |
+            apps/unity/build/Android/*.apk
+            apps/unity/build/Android/*.aab
+          retention-days: 30
+
+      # ── Summary ────────────────────────────────────────────────────────────
+      - name: Build summary
+        if: always()
+        run: |
+          echo "## Build Summary" >> $GITHUB_STEP_SUMMARY
+          echo "- **Type:** ${{ github.event.inputs.buildType || 'apk' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **API URL:** ${{ github.event.inputs.apiBaseUrl || 'http://192.168.1.1:8000' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Dev build:** ${{ github.event.inputs.developmentBuild || 'false' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Artifact:** ar-cultural-heritage-android" >> $GITHUB_STEP_SUMMARY
+          echo "### Output files" >> $GITHUB_STEP_SUMMARY
+          ls -lh apps/unity/build/Android/ 2>/dev/null \
+            && ls -lh apps/unity/build/Android/ >> $GITHUB_STEP_SUMMARY \
+            || echo "_Build output not found_" >> $GITHUB_STEP_SUMMARY

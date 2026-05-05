@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: true
+      notes:
+        description: 'Release notes'
+        required: false
+        default: 'New release'
+      attach_artifact:
+        description: 'Run Android build before release?'
+        required: false
+        default: 'false'
+        type: boolean
+
+jobs:
+  release:
+    name: Create GitHub Release v${{ github.event.inputs.version }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Optionally trigger Android build first
+      - name: Trigger Android build
+        if: ${{ github.event.inputs.attach_artifact == 'true' }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'unity-android-build.yml',
+              ref: context.ref,
+              inputs: { buildType: 'apk' }
+            });
+            core.info('Android build triggered — artifact will NOT be attached automatically. Run this workflow again after the build completes.');
+
+      # Download artifact if previously built
+      - name: Download Android artifact
+        if: ${{ github.event.inputs.attach_artifact != 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ar-cultural-heritage-android
+          path: ./release-assets
+        continue-on-error: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.event.inputs.version }}
+          name: AR Heritage v${{ github.event.inputs.version }}
+          body: |
+            ## AR Heritage v${{ github.event.inputs.version }}
+
+            ${{ github.event.inputs.notes }}
+
+            ---
+            *Built with GitHub Actions*
+          draft: false
+          prerelease: false
+          files: |
+            release-assets/*.apk
+            release-assets/*.aab
